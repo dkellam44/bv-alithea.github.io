@@ -442,6 +442,25 @@
             transform: translateY(-1px);
         }
 
+        .btn-copy-only {
+            background: transparent;
+            border: 1px solid currentColor;
+            color: inherit;
+            font-family: var(--font-body);
+            font-size: 0.9rem;
+            font-weight: 600;
+            padding: 12px 24px;
+            border-radius: 12px;
+            cursor: pointer;
+        }
+
+        .submit-help {
+            font-size: 0.85rem;
+            line-height: 1.5;
+            text-align: center;
+            margin: 0;
+        }
+
         .modal-toast {
             display: none;
             background: var(--accent-emerald);
@@ -678,9 +697,11 @@
                 <!-- Submit / Copy Summary -->
                 <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 8px;">
                     <button type="submit" class="btn-submit">
-                        <span>📋 Generate & Copy Intake Summary to Clipboard</span>
+                        <span>✉️ Copy my answers and email them to David</span>
                     </button>
-                    <div id="toast" class="modal-toast">✅ Copied to clipboard! You can paste this directly into an email, SMS, or Notion.</div>
+                    <button type="button" class="btn-copy-only" onclick="copyOnly()">Just copy my answers</button>
+                    <p class="submit-help">The first button opens an email to David on your device. Nothing is sent until you press Send in that email. If no email opens, paste your answers into any message to David.</p>
+                    <div id="toast" class="modal-toast" role="status"></div>
                 </div>
 
             </div>
@@ -822,9 +843,57 @@
             document.getElementById('valTechCallFee').textContent = `$${document.getElementById('techCallFee').value} / call`;
         }
 
-        function handleSubmit(e) {
-            e.preventDefault();
+        // Assembled here so the address is not sitting in the page source for scrapers
+        const REPLY_TO = ['dkellam44', 'gmail.com'].join('@');
+        const MAX_DESKTOP_LINK = 1900; // many desktop mail apps cut off longer email links
 
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.style.display = 'block';
+            clearTimeout(showToast.timer);
+            showToast.timer = setTimeout(() => { toast.style.display = 'none'; }, 12000);
+        }
+
+        async function copyText(text) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (err) {
+                return false;
+            }
+        }
+
+        function buildEmail(summary, copied) {
+            const who = document.getElementById('respondent').value;
+            const subject = 'Alithea Show 1 (Jan 30) planning answers' + (who ? ' from ' + who : '');
+            const link = body => `mailto:${REPLY_TO}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(/\n/g, '\r\n'))}`;
+            const full = link(summary.replace(/^=+\n?/gm, '').trim());
+            // iPadOS Safari reports itself as a Mac, so check for touch as well
+            const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+                || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+            if (mobile || full.length <= MAX_DESKTOP_LINK || !copied) return { href: full, filled: true };
+            return { href: link('My answers are copied. Paste them below this line (Ctrl+V, or Cmd+V on a Mac):\n\n'), filled: false };
+        }
+
+        async function copyOnly() {
+            showToast(await copyText(buildSummary())
+                ? '✅ Answers copied. Paste them into a message to David.'
+                : 'Your browser blocked copying. Use the email button instead.');
+        }
+
+        async function handleSubmit(e) {
+            e.preventDefault();
+            const summary = buildSummary();
+            const copied = await copyText(summary);
+            const email = buildEmail(summary, copied);
+            showToast(!copied ? 'Opening an email to David with your answers. Press Send to finish.'
+                : email.filled ? '✅ Answers copied, and an email to David is opening. Check that it is complete, then press Send.'
+                : '✅ Answers copied. In the email that opens, paste them in, then press Send.');
+            window.location.href = email.href;
+        }
+
+        function buildSummary() {
             const respondent = document.getElementById('respondent').value || 'Not given';
             const asIs = id => touched.has(id) ? '' : ' (starting value, not changed)';
             const showNotes = document.getElementById('showNotes').value || 'None';
@@ -920,13 +989,7 @@ ${selectedWorks.join('\n') || '- None selected yet'}
 - Zoe Travel: ${zoeTravel}
 ============================================================`;
 
-            navigator.clipboard.writeText(summary).then(() => {
-                const toast = document.getElementById('toast');
-                toast.style.display = 'block';
-                setTimeout(() => {
-                    toast.style.display = 'none';
-                }, 4000);
-            });
+            return summary;
         }
 
         // Suggested values turn solid once edited
