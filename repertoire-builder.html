@@ -85,10 +85,13 @@ tfoot td,tfoot th{background:var(--wash);font-variant-numeric:tabular-nums}
 td input[type=number]{width:56px;text-align:center;border:1px solid #9AA3BC;border-radius:5px;padding:3px;background:#fff}
 .who{display:block;margin:0 auto;width:100%;min-width:66px;max-width:110px;border:1px solid #9AA3BC;border-radius:5px;padding:3px 5px;text-align:center;font-weight:600;color:var(--ink);background:#fff}
 .who::placeholder{color:#68718B;font-weight:400}
-.paybtn{margin:5px 0 0;border:1px solid transparent;border-radius:5px;background:none;font-size:14px;padding:1px 3px;color:var(--soft);white-space:nowrap}
+.paybtn{margin:5px 0 0;border:1px solid #9AA3BC;border-radius:5px;background:#fff;font-size:14px;padding:1px 5px;color:var(--ink);white-space:nowrap}
 thead .ic{width:20px;height:22px;font-size:12px}
 thead th{white-space:nowrap}
-.paybtn:hover{border-color:#9AA3BC}
+.paybtn:hover{border-color:var(--blue)}
+tfoot .delrow>*{font-weight:400;font-size:14px;color:var(--soft)}
+.delbtn{border:0;background:none;padding:2px;font-size:14px;color:var(--soft);text-decoration:underline;white-space:nowrap}
+.delbtn.sure{color:var(--red);font-weight:700}
 .paybtn[aria-pressed=false]{background:var(--sand);color:var(--navy);font-weight:600}
 .cell{display:flex;align-items:center;justify-content:center;width:100%;min-width:60px;height:36px;border:1px solid var(--line);border-radius:5px;background:#fff;font-weight:700;font-size:18px}
 .cell:hover{border-color:var(--blue)}
@@ -226,7 +229,7 @@ const LIBRARY = [
 ];
 const PARTS = [
   { k: 'flat', label: 'Flat fee per performer', min: 50, max: 600, step: 25, note: 'One amount covering rehearsals and the show' },
-  { k: 'show', label: 'Show fee per performer', min: 0, max: 300, step: 25, note: 'For the performance. Regional non-union dance: $100 to $200' },
+  { k: 'show', label: 'Show fee per performer', min: 0, max: 250, step: 25, note: 'For the performance. Regional non-union dance: $100 to $200' },
   { k: 'hr', label: 'Rehearsal pay per hour', min: 10, max: 30, step: 1, note: '$15 is the rate discussed. Regional non-union dance: $20 to $30' },
   { k: 'app', label: 'Fee per appearance', min: 0, max: 250, step: 5, note: 'Paid to each performer for each piece they are in' }
 ];
@@ -308,6 +311,8 @@ const list = a => a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + '
 
 let S;
 try { const j = JSON.parse(localStorage.getItem(KEY)); S = j && j.v === 1 ? j : fresh(); } catch (e) { S = fresh(); }
+// Saved fees from an earlier slider range are pulled back inside the current one
+for (const k in S.setups) PARTS.forEach(p => { const x = S.setups[k][p.k]; x.val = Math.min(p.max, Math.max(p.min, x.val)); });
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private window: keep working without saving */ } }
 
 // ---- Structure ----
@@ -330,9 +335,10 @@ function render() {
       ${S.people.map(p => `<td><button type="button" class="cell${p.paid ? '' : ' unpaid'}" data-k="c-${id}-${p.id}" data-cell="${id},${p.id}" aria-pressed="${x.cast.includes(p.id)}" aria-label="${esc(label(S, p))} in ${esc(L.name)}">${x.cast.includes(p.id) ? '✓' : ''}</button></td>`).join('')}</tr>`;
   }).join('');
   $('grid').innerHTML = `<table><thead><tr><th class="pc" scope="col">Running order</th><th scope="col">Minutes</th><th scope="col">Rehearsals</th><th scope="col">Cast</th>
-    ${S.people.map(p => `<th scope="col"><input class="who" data-k="who-${p.id}" data-who="${p.id}" value="${esc(p.name)}" placeholder="Person ${p.id}" maxlength="24" aria-label="Name of performer ${p.id}"><button type="button" class="paybtn" data-k="pd-${p.id}" data-paid="${p.id}" aria-pressed="${p.paid}" title="Counts toward pay and headcount">${p.paid ? 'Paid' : 'Not paid'}</button><button type="button" class="ic" data-del="${p.id}" aria-label="Remove ${esc(label(S, p))}">✕</button></th>`).join('')}</tr></thead>
+    ${S.people.map(p => `<th scope="col"><input class="who" data-k="who-${p.id}" data-who="${p.id}" value="${esc(p.name)}" placeholder="Person ${p.id}" maxlength="24" aria-label="Name of performer ${p.id}"><button type="button" class="paybtn" data-k="pd-${p.id}" data-paid="${p.id}" aria-pressed="${p.paid}" title="Click to switch. Not paid keeps the person in the cast but out of pay and headcount">${p.paid ? '✓ Paid' : 'Not paid'}</button></th>`).join('')}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${cols}" class="empty">No pieces yet. Click one above to add it.</td></tr>`}</tbody>
-    <tfoot><tr><th class="pc" scope="row">Pay per person</th><td></td><td></td><td></td>${S.people.map(p => `<td id="pp-${p.id}"></td>`).join('')}</tr></tfoot></table>`;
+    <tfoot><tr><th class="pc" scope="row">Pay per person</th><td></td><td></td><td></td>${S.people.map(p => `<td id="pp-${p.id}"></td>`).join('')}</tr>
+    <tr class="delrow"><th class="pc" scope="row">Remove a person</th><td></td><td></td><td></td>${S.people.map(p => `<td><button type="button" class="delbtn" data-del="${p.id}" aria-label="Remove ${esc(label(S, p))} from the list">Remove</button></td>`).join('')}</tr></tfoot></table>`;
   $('tix').innerHTML = Object.keys(BUDGET.income).map(t => `<button type="button" data-k="t-${t}" data-tix="${t}" aria-pressed="${+t === S.tickets}">${t}</button>`).join('');
   const u = S.setups[S.pick];
   $('levers').innerHTML = PARTS.map(p => `<div class="lev${u[p.k].on ? '' : ' dim'}" id="lev-${p.k}"><label class="on"><input type="checkbox" data-k="on-${p.k}" data-on="${p.k}" ${u[p.k].on ? 'checked' : ''}> ${p.label}<output id="o-${p.k}"></output></label>
@@ -425,6 +431,7 @@ document.addEventListener('click', e => {
   else if (d.mv) { const [i, by] = d.mv.split(',').map(Number); [S.order[i], S.order[i + by]] = [S.order[i + by], S.order[i]]; }
   else if (d.cell) { const [id, p] = d.cell.split(','), a = S.pieces[id].cast, at = a.indexOf(+p); at < 0 ? a.push(+p) : a.splice(at, 1); }
   else if (d.paid) { const p = S.people.find(x => x.id === +d.paid); p.paid = !p.paid; }
+  else if (d.del && !b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Sure?'; setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Remove'; }, 4000); return; }
   else if (d.del) { S.people = S.people.filter(x => x.id !== +d.del); for (const id in S.pieces) S.pieces[id].cast = S.pieces[id].cast.filter(x => x !== +d.del); }
   else if (d.tix) S.tickets = +d.tix;
   else if (d.pick) S.pick = d.pick;
@@ -441,7 +448,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.on) { S.setups[S.pick][t.dataset.on].on = t.checked; calc(); }
-  else if (t.dataset.num || t.dataset.who) render();
+  else if (t.dataset.num) { const [id, f] = t.dataset.num.split(','); t.value = S.pieces[id][f]; } // no render here: rebuilding the grid would swallow the click that left the field
   else if (t.id === 'change') { S.change = +t.value; calc(); }
   else if (t.id === 'intOn') { if (t.checked) S.order.splice(Math.ceil(S.order.length / 2), 0, 'int'); else S.order = S.order.filter(o => o !== 'int'); render(); }
 });
