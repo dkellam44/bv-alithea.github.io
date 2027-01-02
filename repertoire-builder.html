@@ -111,6 +111,22 @@ tr.drop.after>*{box-shadow:inset 0 -3px 0 var(--blue)}
 .addp{display:flex;gap:6px;flex-wrap:wrap}
 .addp input{border:1px solid #9AA3BC;border-radius:6px;padding:6px 10px;width:190px;background:#fff}
 
+/* rehearsal schedule */
+.ctl{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;margin-bottom:12px}
+.ctl label{display:flex;gap:6px;align-items:center}
+.small{width:62px;text-align:center;border:1px solid #9AA3BC;border-radius:5px;padding:3px;background:#fff}
+#sgrid .pc{min-width:190px;font-weight:700}#sgrid tfoot .pc{font-weight:400}
+#sgrid thead .who{max-width:120px;min-width:92px}
+#sgrid thead label{display:flex;gap:4px;align-items:center;justify-content:center;margin-top:5px}
+#sgrid thead .small,#sgrid td .small{width:56px}
+.small.has{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:700}
+.bad{color:var(--red);font-weight:700}.done{color:var(--soft)}
+.calls{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px 28px;margin-top:12px}
+.calls h3{font-size:16px;margin:0 0 4px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.calls p{margin:0 0 6px;line-height:1.35}.calls p span{display:block;color:var(--soft);font-size:15px}
+details{margin-top:16px}summary{cursor:pointer;font-weight:700}
+.lev .ctl{margin:8px 0 4px}.lev select,.ctl select{border:1px solid #9AA3BC;border-radius:5px;padding:4px 6px;background:#fff;max-width:100%}
+
 /* pay */
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
 .card{background:#fff;border:2px solid var(--line);border-radius:8px;padding:12px 16px;text-align:left}
@@ -168,7 +184,7 @@ footer{color:var(--soft);padding-bottom:30px}
 <main class="wrap">
   <section>
     <h2>Lineup and casting</h2>
-    <p class="hint">Click a piece to add it. Click a square to cast someone. Cast sizes and rehearsal counts are starting estimates, so change any that are wrong.</p>
+    <p class="hint">Click a piece to add it. Click a square to cast someone. Cast sizes and rehearsal hours are starting estimates, so change any that are wrong.</p>
     <div class="chips" id="chips"></div>
     <div class="clock">
       <div class="clockhead">
@@ -185,6 +201,21 @@ footer{color:var(--soft);padding-bottom:30px}
       <form class="addp" id="addPiece"><input id="newPiece" aria-label="Name of another piece" placeholder="Another piece" maxlength="60"><button class="btn">Add piece</button></form>
     </div>
     <ul class="notes" id="notes"></ul>
+  </section>
+
+  <section>
+    <h2>Rehearsal schedule</h2>
+    <p class="hint">Type the hours each piece gets in each session. Dates and session lengths are tentative until the studio confirms.</p>
+    <div class="ctl">
+      <button class="btn main" id="suggest" type="button">Suggest a schedule</button>
+      <button class="btn" id="addSess" type="button">Add a session</button>
+      <button class="btn" id="copySched" type="button">Copy schedule</button>
+      <label><input type="checkbox" id="rooms"> Two pieces can rehearse at once</label>
+      <label>Studio cost per hour $<input class="small" type="number" id="rate" min="0" max="200" step="5"></label>
+    </div>
+    <div class="scroll" id="sgrid"></div>
+    <ul class="notes" id="snotes"></ul>
+    <details open><summary>Who is needed when</summary><div class="calls" id="calls"></div></details>
   </section>
 
   <section>
@@ -209,34 +240,35 @@ footer{color:var(--soft);padding-bottom:30px}
 <script>
 'use strict';
 // ---- Figures from the financial workbook, Lean plan, read January 1, 2027 ----
-const BUDGET = { otherCosts: 2465, studioHours: 16, income: { 40: 621, 60: 989, 90: 1528, 120: 1979 } };
+// otherCosts leaves out the studio ($560 in the workbook: 16 hours at $35), which is worked out from the schedule
+const BUDGET = { otherCosts: 1905, income: { 40: 621, 60: 989, 90: 1528, 120: 1979 } };
 const START_MIN = 19 * 60 + 30, TARGET_MIN = 90, INTERMISSION = 15, KEY = 'alithea-jan30-builder-v1';
 
-// min/max = usual cast, reh = rehearsals. All editable on the page.
+// min/max = usual cast, hrs = rehearsal hours. All editable on the page.
 const LIBRARY = [
-  { id: 'angels', name: 'Angels Rising', dur: 17, min: 10, max: 12, reh: 5 },
-  { id: 'asylum', name: 'Asylum', dur: 15, min: 4, max: 8, reh: 5 },
-  { id: 'body', name: 'Body of Music', dur: 5, min: 1, max: 2, reh: 2 },
-  { id: 'bunraku', name: 'Bun Raku Love', dur: 6, min: 2, max: 4, reh: 3 },
-  { id: 'cain', name: 'Cain and Abel', dur: 5, min: 2, max: 2, reh: 2 },
-  { id: 'freudian', name: 'Freudian Slip', dur: 6, min: 4, max: 4, reh: 3 },
-  { id: 'improv', name: 'Improvisation', dur: 12, min: 1, max: 4, reh: 1 },
-  { id: 'inside', name: 'InsideOut', dur: 5, min: 1, max: 1, reh: 2 },
-  { id: 'lifesong', name: 'Lifesong', dur: 7, min: 3, max: 3, reh: 3 },
-  { id: 'marionette', name: 'Marionette', dur: 5, min: 1, max: 1, reh: 2 },
-  { id: 'strangers', name: 'Strangers in the Night', dur: 10, min: 3, max: 3, reh: 4 },
-  { id: 'electric', name: 'Electric Nights', dur: 10, min: 6, max: 12, reh: 5, out: true }
+  { id: 'angels', name: 'Angels Rising', dur: 17, min: 10, max: 12, hrs: 10.5 },
+  { id: 'asylum', name: 'Asylum', dur: 15, min: 4, max: 8, hrs: 3 },
+  { id: 'body', name: 'Body of Music', dur: 5, min: 1, max: 2, hrs: 1 },
+  { id: 'bunraku', name: 'Bun Raku Love', dur: 6, min: 2, max: 4, hrs: 2 },
+  { id: 'cain', name: 'Cain and Abel', dur: 5, min: 2, max: 2, hrs: 1.5 },
+  { id: 'freudian', name: 'Freudian Slip', dur: 6, min: 4, max: 4, hrs: 1.5 },
+  { id: 'improv', name: 'Improvisation', dur: 12, min: 1, max: 4, hrs: 1 },
+  { id: 'inside', name: 'InsideOut', dur: 5, min: 1, max: 1, hrs: 1 },
+  { id: 'lifesong', name: 'Lifesong', dur: 7, min: 3, max: 3, hrs: 2 },
+  { id: 'marionette', name: 'Marionette', dur: 5, min: 1, max: 1, hrs: 1 },
+  { id: 'strangers', name: 'Strangers in the Night', dur: 10, min: 3, max: 3, hrs: 2 },
+  { id: 'electric', name: 'Electric Nights', dur: 10, min: 6, max: 12, hrs: 6, out: true }
 ];
 const PARTS = [
   { k: 'flat', label: 'Flat fee per performer', min: 0, max: 600, step: 25, note: 'One amount covering rehearsals and the show' },
   { k: 'show', label: 'Show fee per performer', min: 0, max: 250, step: 25, note: 'For the performance. Regional non-union dance: $100 to $200' },
-  { k: 'hr', label: 'Rehearsal pay per hour', min: 10, max: 30, step: 1, note: '$15 is the rate discussed. Regional non-union dance: $20 to $30' },
+  { k: 'hr', label: 'Rehearsal pay per hour', min: 0, max: 30, step: 1, note: '$15 is the rate discussed. Regional non-union dance: $20 to $30' },
   { k: 'app', label: 'Fee per appearance', min: 0, max: 250, step: 5, note: 'Paid to each performer for each piece they are in' }
 ];
 const part = (on, val) => ({ on, val });
 function fresh() {
   const s = {
-    v: 1, nextId: 11, tickets: 60, change: 2, hrs: 3, pick: 'flat', order: [], pieces: {}, custom: [],
+    v: 1, nextId: 11, tickets: 60, change: 2, basis: 'piece', tech: { mode: 'in', hours: 5, rate: 15, amt: 50 }, sched: freshSched(), pick: 'flat', order: [], pieces: {}, custom: [],
     people: Array.from({ length: 10 }, (_, i) => ({ id: i + 1, name: '', paid: true })),
     setups: {
       flat: { title: 'Flat fee', flat: part(true, 250), show: part(false, 100), hr: part(false, 15), app: part(false, 30) },
@@ -244,7 +276,7 @@ function fresh() {
       custom: { title: 'Custom', flat: part(false, 250), show: part(true, 100), hr: part(false, 15), app: part(true, 30) }
     }
   };
-  addTo(s, 'angels');
+  addTo(s, 'angels'); suggest(s);
   return s;
 }
 const lib = (s, id) => LIBRARY.find(p => p.id === id) || s.custom.find(p => p.id === id);
@@ -254,7 +286,7 @@ const label = (s, p) => p.name.trim() || 'Person ' + p.id;
 function addTo(s, id) {
   if (s.order.includes(id)) return;
   const L = lib(s, id);
-  if (!s.pieces[id]) s.pieces[id] = { dur: L.dur, reh: L.reh, cast: [] };
+  if (!s.pieces[id]) s.pieces[id] = { dur: L.dur, hrs: L.hrs, cast: [] };
   if (!s.pieces[id].cast.length) {
     const uses = p => s.order.filter(o => o !== 'int' && s.pieces[o].cast.includes(p.id)).length;
     const last = s.order[s.order.length - 1];
@@ -266,16 +298,68 @@ function addTo(s, id) {
   s.order.push(id);
 }
 
+// ---- Rehearsal schedule. Needs only s.order, s.pieces (cast, hrs) and s.sched, so it can move to its own page later ----
+function freshSched() {
+  return { rooms: 2, rate: 35, nextId: 8, sessions: ['Sat Jan 23', 'Sun Jan 24', 'Mon Jan 25', 'Tue Jan 26', 'Wed Jan 27', 'Thu Jan 28', 'Fri Jan 29'].map((name, i) => ({ id: i + 1, name, len: 3, h: {} })) };
+}
+const half = (v, max) => Math.min(max, Math.max(0, Math.round((parseFloat(v) || 0) * 2) / 2));
+const pieceIds = s => s.order.filter(o => o !== 'int');
+const placed = (s, id) => s.sched.sessions.reduce((t, x) => t + (x.h[id] || 0), 0);
+// Lay a session's pieces out in time: biggest cast first, nobody in two pieces at once, at most `rooms` pieces together
+function layout(s, sess) {
+  const items = pieceIds(s).filter(id => sess.h[id] > 0).map(id => ({ id, h: sess.h[id], cast: s.pieces[id].cast })).sort((a, b) => b.cast.length - a.cast.length || b.h - a.h);
+  const run = seq => {
+    const out = [];
+    seq.forEach(x => {
+      let t = 0;
+      const ok = () => { for (let q = t; q < t + x.h; q += .5) { const on = out.filter(o => o.start <= q && q < o.start + o.h); if (on.length >= s.sched.rooms || on.some(o => o.cast.some(c => x.cast.includes(c)))) return false; } return true; };
+      while (!ok()) t += .5;
+      out.push({ ...x, start: t });
+    });
+    return { out: out.sort((a, b) => a.start - b.start), end: Math.max(0, ...out.map(o => o.start + o.h)) };
+  };
+  let best = run(items);
+  if (best.end > sess.len && items.length < 7) {
+    const perm = (head, rest) => { if (best.end <= sess.len) return; if (!rest.length) { const t = run(head); if (t.end < best.end) best = t; return; } rest.forEach((x, i) => perm([...head, x], rest.filter((_, j) => j !== i))); };
+    perm([], items);
+  }
+  return { ...best, called: new Set(items.flatMap(x => x.cast)) };
+}
+// Spread the big pieces over every session, then fit the small ones into the emptiest sessions
+function suggest(s) {
+  const all = s.sched.sessions; all.forEach(x => x.h = {});
+  const fits = (x, id, h) => { const was = x.h[id] || 0; x.h[id] = was + h; const ok = layout(s, x).end <= x.len; if (was) x.h[id] = was; else delete x.h[id]; return ok; };
+  pieceIds(s).sort((a, b) => s.pieces[b].cast.length - s.pieces[a].cast.length || s.pieces[b].hrs - s.pieces[a].hrs).forEach(id => {
+    let left = s.pieces[id].hrs; if (!all.length) return;
+    const even = Math.max(1, Math.ceil(left / all.length * 2) / 2);
+    [even, .5].forEach((size, pass) => {
+      for (;;) {
+        const h = Math.min(size, left); if (h <= 0) return;
+        const mine = all.map((x, i) => x.h[id] ? i : -1).filter(i => i >= 0);
+        const gap = i => mine.length ? Math.min(...mine.map(m => Math.abs(m - i))) : 9;
+        const pick = all.map((x, i) => ({ x, i, load: layout(s, x).end / x.len })).filter(o => (pass || !o.x.h[id]) && fits(o.x, id, h)).sort((a, b) => a.load - b.load || gap(b.i) - gap(a.i) || a.i - b.i)[0];
+        if (!pick) return;
+        pick.x.h[id] = (pick.x.h[id] || 0) + h; left -= h;
+      }
+    });
+  });
+}
+
 // ---- All the arithmetic lives here ----
 function compute(s) {
   const ids = s.order.filter(o => o !== 'int');
   const paid = new Set(s.people.filter(p => p.paid).map(p => p.id));
   const per = {}; s.people.forEach(p => per[p.id] = { apps: 0, hours: 0 });
-  let material = 0, studio = 0, hours = 0, apps = 0;
+  let material = 0, hours = 0, apps = 0;
   ids.forEach(id => {
-    const x = s.pieces[id]; material += x.dur; studio += x.reh * s.hrs;
-    x.cast.forEach(c => { per[c].apps++; per[c].hours += x.reh * s.hrs; if (paid.has(c)) { hours += x.reh * s.hrs; apps++; } });
+    const x = s.pieces[id]; material += x.dur;
+    const at = placed(s, id), h = s.basis === 'call' ? Math.max(0, x.hrs - at) : Math.max(x.hrs, at);
+    x.cast.forEach(c => { per[c].apps++; per[c].hours += h; if (paid.has(c)) apps++; });
   });
+  // Whole-session pay: everyone called to a session is paid for all of it. Hours not placed yet still count (above).
+  if (s.basis === 'call') s.sched.sessions.forEach(x => new Set(ids.filter(id => x.h[id] > 0).flatMap(id => s.pieces[id].cast)).forEach(c => per[c].hours += x.len));
+  paid.forEach(p => hours += per[p].hours);
+  const studio = s.sched.sessions.reduce((t, x) => t + x.len, 0), studioCost = studio * s.sched.rate, techEach = techPay(s);
   const castAll = s.people.filter(p => per[p.id].apps), head = castAll.filter(p => p.paid).length;
   let changes = 0; const clash = {};
   for (let i = 1; i < s.order.length; i++) {
@@ -289,16 +373,17 @@ function compute(s) {
   const pay = {};
   for (const k in s.setups) {
     const u = s.setups[k], v = n => u[n].on ? u[n].val : 0;
-    const r = { flat: head * v('flat'), show: head * v('show'), hr: hours * v('hr'), app: apps * v('app') };
-    r.sum = r.flat + r.show + r.hr + r.app; r.total = r.sum + BUDGET.otherCosts;
+    const r = { flat: head * v('flat'), show: head * v('show'), hr: hours * v('hr'), app: apps * v('app'), tech: head * techEach };
+    r.sum = r.flat + r.show + r.hr + r.app + r.tech; r.total = r.sum + BUDGET.otherCosts + studioCost;
     r.net = BUDGET.income[s.tickets] - r.total; pay[k] = r;
   }
-  return { ids, per, material, studio, hours, apps, castAll, head, changes, clash, run, pay };
+  return { ids, per, material, studio, studioCost, techEach, hours, apps, castAll, head, changes, clash, run, pay };
 }
+const techPay = s => s.tech.mode === 'hr' ? s.tech.hours * s.tech.rate : s.tech.mode === 'set' ? s.tech.amt : 0;
 const personPay = (s, c, p) => {
   if (!p.paid || !c.per[p.id].apps) return 0;
   const u = s.setups[s.pick], v = n => u[n].on ? u[n].val : 0;
-  return v('flat') + v('show') + c.per[p.id].hours * v('hr') + c.per[p.id].apps * v('app');
+  return v('flat') + v('show') + c.per[p.id].hours * v('hr') + c.per[p.id].apps * v('app') + c.techEach;
 };
 
 // ---- Helpers ----
@@ -311,6 +396,12 @@ const list = a => a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + '
 
 let S;
 try { const j = JSON.parse(localStorage.getItem(KEY)); S = j && j.v === 1 ? j : fresh(); } catch (e) { S = fresh(); }
+// Builders saved before the schedule existed: keep names, casting and lineup, and start the hours fresh
+if (!S.sched) {
+  S.custom.forEach(p => p.hrs = 1);
+  for (const id in S.pieces) S.pieces[id].hrs = lib(S, id).hrs;
+  const n = fresh(); S.basis = n.basis; S.tech = n.tech; S.sched = freshSched(); suggest(S);
+}
 // Saved fees from an earlier slider range are pulled back inside the current one
 for (const k in S.setups) PARTS.forEach(p => { const x = S.setups[k][p.k]; x.val = Math.min(p.max, Math.max(p.min, x.val)); });
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private window: keep working without saving */ } }
@@ -330,11 +421,11 @@ function render() {
     const L = lib(S, id), x = S.pieces[id]; n++;
     return `<tr data-i="${i}"><th class="pc" scope="row"><div class="pcin"><span class="num grip" draggable="true" title="Drag to reorder">${n}</span><span class="nm">${esc(L.name)}</span>${moves}</div></th>
       <td><input type="number" min="1" max="60" value="${x.dur}" data-k="dur-${id}" data-num="${id},dur" aria-label="${esc(L.name)} minutes"></td>
-      <td><input type="number" min="0" max="20" value="${x.reh}" data-k="reh-${id}" data-num="${id},reh" aria-label="${esc(L.name)} rehearsals"></td>
+      <td><input type="number" min="0" max="40" step="0.5" value="${x.hrs}" data-k="hrs-${id}" data-num="${id},hrs" aria-label="${esc(L.name)} rehearsal hours"></td>
       <td class="cast" id="cast-${id}"></td>
       ${S.people.map(p => `<td><button type="button" class="cell${p.paid ? '' : ' unpaid'}" data-k="c-${id}-${p.id}" data-cell="${id},${p.id}" aria-pressed="${x.cast.includes(p.id)}" aria-label="${esc(label(S, p))} in ${esc(L.name)}">${x.cast.includes(p.id) ? '✓' : ''}</button></td>`).join('')}</tr>`;
   }).join('');
-  $('grid').innerHTML = `<table><thead><tr><th class="pc" scope="col">Running order</th><th scope="col">Minutes</th><th scope="col">Rehearsals</th><th scope="col">Cast</th>
+  $('grid').innerHTML = `<table><thead><tr><th class="pc" scope="col">Running order</th><th scope="col">Minutes</th><th scope="col">Rehearsal<br>hours</th><th scope="col">Cast</th>
     ${S.people.map(p => `<th scope="col"><input class="who" data-k="who-${p.id}" data-who="${p.id}" value="${esc(p.name)}" placeholder="Person ${p.id}" maxlength="24" aria-label="Name of performer ${p.id}"><button type="button" class="paybtn" data-k="pd-${p.id}" data-paid="${p.id}" aria-pressed="${p.paid}" title="Click to switch. Not paid keeps the person in the cast but out of pay and headcount">${p.paid ? '✓ Paid' : 'Not paid'}</button></th>`).join('')}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${cols}" class="empty">No pieces yet. Click one above to add it.</td></tr>`}</tbody>
     <tfoot><tr><th class="pc" scope="row">Pay per person</th><td></td><td></td><td></td>${S.people.map(p => `<td id="pp-${p.id}"></td>`).join('')}</tr>
@@ -343,9 +434,50 @@ function render() {
   const u = S.setups[S.pick];
   $('levers').innerHTML = PARTS.map(p => `<div class="lev${u[p.k].on ? '' : ' dim'}" id="lev-${p.k}"><label class="on"><input type="checkbox" data-k="on-${p.k}" data-on="${p.k}" ${u[p.k].on ? 'checked' : ''}> ${p.label}<output id="o-${p.k}"></output></label>
     <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${u[p.k].val}" data-k="r-${p.k}" data-range="${p.k}" aria-label="${p.label}"><small>${p.note}</small></div>`).join('') +
-    `<div class="lev"><label class="on" for="hrs">Hours per rehearsal<output id="o-hrs"></output></label><input type="range" id="hrs" data-k="hrs" min="1" max="5" step="0.5" value="${S.hrs}"><small>Applies to every piece and every setup</small></div>`;
+    `<div class="lev"><label class="on" for="basis">Paid rehearsal time</label><div class="ctl"><select id="basis" data-k="basis"><option value="piece">Only the hours of their own pieces</option><option value="call">The whole session, if called to it</option></select></div><small>Changes the total only when rehearsal pay per hour is on</small></div>
+    <div class="lev"><label class="on" for="techMode">Tech day, January 30<output id="o-tech"></output></label><div class="ctl"><select id="techMode" data-k="techMode"><option value="in">Included in the other fees</option><option value="hr">Paid by the hour</option><option value="set">Set amount per performer</option></select>${
+      S.tech.mode === 'hr' ? `<label><input class="small" type="number" min="0" max="12" step="0.5" data-tech="hours" value="${S.tech.hours}"> hours</label><label>at $<input class="small" type="number" min="0" max="100" data-tech="rate" value="${S.tech.rate}"></label>` :
+      S.tech.mode === 'set' ? `<label>$<input class="small" type="number" min="0" max="500" step="5" data-tech="amt" value="${S.tech.amt}"></label>` : ''}</div><small>Applies to every setup. 5 hours covers 2:00 PM to doors at 7:00</small></div>`;
+  $('basis').value = S.basis; $('techMode').value = S.tech.mode;
+  renderSched();
   calc();
   if (k) { const el = document.querySelector(`[data-k="${k}"]`); if (el && !el.disabled) el.focus({ preventScroll: true }); }
+}
+
+function renderSched() {
+  const q = S.sched, ids = pieceIds(S), w = q.sessions.length + 3;
+  $('rooms').checked = q.rooms > 1; $('rate').value = q.rate;
+  const foot = (t, pre) => `<tr><th class="pc" scope="row">${t}</th><td></td><td></td>${q.sessions.map(x => `<td id="${pre}-${x.id}"></td>`).join('')}</tr>`;
+  $('sgrid').innerHTML = `<table><thead><tr><th class="pc" scope="col">Piece</th><th scope="col">Hours<br>needed</th><th scope="col">To place</th>${q.sessions.map(x => `<th scope="col"><input class="who" data-sname="${x.id}" data-k="sn-${x.id}" value="${esc(x.name)}" maxlength="24" aria-label="Session name or date"><label><input class="small" type="number" min="0.5" max="10" step="0.5" value="${x.len}" data-slen="${x.id}" data-k="sl-${x.id}" aria-label="Length of ${esc(x.name)} in hours"> hours</label></th>`).join('')}</tr></thead>
+    <tbody>${ids.map(id => `<tr><th class="pc" scope="row">${esc(lib(S, id).name)}</th><td id="need-${id}"></td><td id="left-${id}"></td>${q.sessions.map(x => `<td><input class="small" type="number" min="0" max="10" step="0.5" value="${x.h[id] || ''}" data-sh="${x.id},${id}" data-k="sh-${x.id}-${id}" aria-label="${esc(lib(S, id).name)}, ${esc(x.name)}, hours"></td>`).join('')}</tr>`).join('') || `<tr><td colspan="${w}" class="empty">Add pieces above to schedule them.</td></tr>`}</tbody>
+    <tfoot>${foot('Time used', 'used')}${foot('People called', 'ppl')}<tr class="delrow"><th class="pc" scope="row">Remove a session</th><td></td><td></td>${q.sessions.map(x => `<td><button type="button" class="delbtn" data-sdel="${x.id}" aria-label="Remove ${esc(x.name)}">Remove</button></td>`).join('')}</tr></tfoot></table>`;
+}
+const hm = h => Math.floor(h) + ':' + (h % 1 ? '30' : '00');
+const names = ids => ids.length === S.people.length && ids.length > 3 ? `Everyone (${ids.length})` : S.people.filter(p => ids.includes(p.id)).map(p => label(S, p)).join(', ') || 'No one cast yet';
+function calcSched() {
+  const notes = [], ids = pieceIds(S);
+  ids.forEach(id => {
+    const need = S.pieces[id].hrs, left = need - placed(S, id), el = $('left-' + id);
+    $('need-' + id).textContent = need;
+    el.textContent = left > 0 ? left : left < 0 ? `${-left} over` : 'Done'; el.className = left ? 'bad' : 'done';
+  });
+  $('calls').innerHTML = S.sched.sessions.map(x => {
+    const L = layout(S, x), u = $('used-' + x.id), over = L.end > x.len;
+    u.textContent = `${L.end} of ${x.len}`; u.className = over ? 'bad' : '';
+    $('ppl-' + x.id).textContent = L.called.size || '–';
+    if (over) notes.push(`${esc(x.name)} needs ${many(L.end, 'hour')} and the session is ${x.len}.`);
+    return `<div><h3>${esc(x.name)}</h3>${L.out.map(o => `<p><b>${hm(o.start)} to ${hm(o.start + o.h)}</b> ${esc(lib(S, o.id).name)}<span>${esc(names(o.cast))}</span></p>`).join('') || '<p>Nothing scheduled</p>'}</div>`;
+  }).join('');
+  document.querySelectorAll('[data-sh]').forEach(i => i.classList.toggle('has', +i.value > 0));
+  const un = ids.filter(id => S.pieces[id].hrs > placed(S, id));
+  if (un.length) notes.push(`Still to place: ${esc(list(un.map(id => `${lib(S, id).name} (${many(S.pieces[id].hrs - placed(S, id), 'hour')})`)))}.`);
+  $('snotes').innerHTML = notes.map(t => `<li>${t}</li>`).join('');
+}
+function schedText() {
+  return ['Rehearsal schedule (times count from the start of each session)', ...S.sched.sessions.flatMap(x => {
+    const L = layout(S, x);
+    return ['', `${x.name}, ${many(x.len, 'hour')}${L.end > x.len ? ` (needs ${L.end})` : ''}`, ...(L.out.map(o => `- ${hm(o.start)} to ${hm(o.start + o.h)} ${lib(S, o.id).name}: ${names(o.cast)}`)), ...(L.out.length ? [] : ['- Nothing scheduled'])];
+  }), ...pieceIds(S).filter(id => S.pieces[id].hrs > placed(S, id)).map((id, i) => (i ? '' : '\n') + `Still to place: ${lib(S, id).name}, ${many(S.pieces[id].hrs - placed(S, id), 'hour')}`)].join('\n');
 }
 
 // ---- Numbers ----
@@ -395,14 +527,15 @@ function calc() {
 
   const u = S.setups[S.pick];
   PARTS.forEach(p => { $('o-' + p.k).textContent = u[p.k].on ? usd(u[p.k].val) : 'Off'; $('lev-' + p.k).classList.toggle('dim', !u[p.k].on); });
-  $('o-hrs').textContent = many(S.hrs, 'hour');
+  $('o-tech').textContent = c.techEach ? usd(c.techEach) + ' each' : S.tech.mode === 'in' ? 'Included' : '$0';
+  calcSched();
   const why = { flat: `${c.head} × ${usd(u.flat.val)} flat`, show: `${c.head} × ${usd(u.show.val)} show fee`, hr: `${c.hours} paid hours × ${usd(u.hr.val)}`, app: `${many(c.apps, 'appearance')} × ${usd(u.app.val)}` };
   const row = (a, b, cls) => `<dt class="${cls || ''}">${a}</dt><dd class="${cls || ''}">${b}</dd>`;
-  $('math').innerHTML = PARTS.filter(p => u[p.k].on).map(p => row(why[p.k], usd(now[p.k]))).join('') +
-    row('Performer pay', usd(now.sum), 'sum') + row('All other show costs', usd(BUDGET.otherCosts)) + row('Total cost', usd(now.total), 'sum') +
+  $('math').innerHTML = PARTS.filter(p => u[p.k].on).map(p => row(why[p.k], usd(now[p.k]))).join('') + (c.techEach ? row(`${c.head} × ${usd(c.techEach)} tech day`, usd(now.tech)) : '') +
+    row('Performer pay', usd(now.sum), 'sum') + row(`Studio, ${many(c.studio, 'hour')} at ${usd(S.sched.rate)}`, usd(c.studioCost)) + row('All other show costs', usd(BUDGET.otherCosts)) + row('Total cost', usd(now.total), 'sum') +
     row(`Income from ${S.tickets} tickets, after card fees`, usd(BUDGET.income[S.tickets])) + row(now.net < 0 ? 'Shortfall' : 'Left over', usd(Math.abs(now.net)), 'sum');
-  $('mathNotes').innerHTML = `<p>Paid hours add up each performer's rehearsals: a 3-hour rehearsal with 10 people is 30 paid hours. Show-day setup and run-through are not included.</p>` +
-    (c.studio > BUDGET.studioHours ? `<p><b>Studio time:</b> rehearsing one piece at a time takes ${c.studio} hours, and the budget covers ${BUDGET.studioHours}. The extra ${c.studio - BUDGET.studioHours} hours are not in these totals.</p>` : '') +
+  $('mathNotes').innerHTML = `<p>${S.basis === 'call' ? 'Paid hours count the full length of every session a performer is called to, plus any hours not placed yet.' : "Paid hours add up each performer's pieces: 1.5 hours with 10 people is 15 paid hours. Waiting between pieces is not counted."}${S.tech.mode === 'in' ? ' Tech day is not paid separately.' : ''}</p>` +
+    `<p>The workbook budget holds $560 for the studio (16 hours at $35). There is no studio quote yet.</p>` +
     (S.people.some(p => !p.paid) ? `<p>Not counted in pay: ${esc(list(S.people.filter(p => !p.paid).map(p => label(S, p))))}.</p>` : '');
   save();
 }
@@ -413,17 +546,20 @@ function summary() {
   const terms = k => PARTS.filter(p => S.setups[k][p.k].on).map(p => `${usd(S.setups[k][p.k].val)} ${say[p.k]}`).join(' + ') || 'no pay set';
   return ['Harvester Jan 2027: lineup, casting and pay', '', 'Running order',
     ...S.order.map(id => { if (id === 'int') return '- Intermission (15 min)'; const x = S.pieces[id]; n++;
-      return `${n}. ${lib(S, id).name}: ${x.dur} min, ${many(x.reh, 'rehearsal')}. Cast (${x.cast.length}): ${S.people.filter(p => x.cast.includes(p.id)).map(p => label(S, p)).join(', ') || 'none yet'}`; }),
+      return `${n}. ${lib(S, id).name}: ${x.dur} min, ${many(x.hrs, 'rehearsal hour')}. Cast (${x.cast.length}): ${S.people.filter(p => x.cast.includes(p.id)).map(p => label(S, p)).join(', ') || 'none yet'}`; }),
     '', `${c.material} minutes of material, ends about ${clock(c.run)}`,
-    `${many(c.head, 'paid performer')}, ${c.hours} paid rehearsal hours at ${many(S.hrs, 'hour')} per rehearsal`,
+    `${many(c.head, 'paid performer')}, ${c.hours} paid rehearsal hours (${S.basis === 'call' ? 'whole sessions' : 'hours of their own pieces'})`,
+    `Tech day: ${S.tech.mode === 'in' ? 'included in the other fees' : usd(c.techEach) + ' per performer'}`,
     ...(S.people.some(p => !p.paid) ? ['Not counted in pay: ' + S.people.filter(p => !p.paid).map(p => label(S, p)).join(', ')] : []),
-    '', `Pay setup in use: ${u.title} (${terms(S.pick)})`, `- Performer pay: ${usd(now.sum)}`, `- Other costs: ${usd(BUDGET.otherCosts)}`, `- Total cost: ${usd(now.total)}`,
+    '', `Pay setup in use: ${u.title} (${terms(S.pick)})`, `- Performer pay: ${usd(now.sum)}`, `- Studio: ${usd(c.studioCost)} (${many(c.studio, 'hour')} at ${usd(S.sched.rate)}, no quote yet)`, `- Other costs: ${usd(BUDGET.otherCosts)}`, `- Total cost: ${usd(now.total)}`,
     `- ${now.net < 0 ? 'Shortfall' : 'Left over'} at ${S.tickets} tickets: ${usd(Math.abs(now.net))}`,
-    '', 'Other setups compared', ...Object.keys(S.setups).filter(k => k !== S.pick).map(k => `- ${S.setups[k].title} (${terms(k)}): ${usd(c.pay[k].sum)} performer pay, ${usd(c.pay[k].total)} total`)
+    '', 'Other setups compared', ...Object.keys(S.setups).filter(k => k !== S.pick).map(k => `- ${S.setups[k].title} (${terms(k)}): ${usd(c.pay[k].sum)} performer pay, ${usd(c.pay[k].total)} total`),
+    '', schedText()
   ].join('\n');
 }
 
 // ---- Events ----
+const sess = i => S.sched.sessions.find(x => x.id === +i);
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.add) addTo(S, d.add);
@@ -433,6 +569,8 @@ document.addEventListener('click', e => {
   else if (d.paid) { const p = S.people.find(x => x.id === +d.paid); p.paid = !p.paid; }
   else if (d.del && !b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Sure?'; setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Remove'; }, 4000); return; }
   else if (d.del) { S.people = S.people.filter(x => x.id !== +d.del); for (const id in S.pieces) S.pieces[id].cast = S.pieces[id].cast.filter(x => x !== +d.del); }
+  else if (d.sdel && !b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Sure?'; setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Remove'; }, 4000); return; }
+  else if (d.sdel) S.sched.sessions = S.sched.sessions.filter(x => x.id !== +d.sdel);
   else if (d.tix) S.tickets = +d.tix;
   else if (d.pick) S.pick = d.pick;
   else return;
@@ -440,22 +578,33 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset;
-  if (d.num) { const [id, f] = d.num.split(','); S.pieces[id][f] = Math.min(+t.max, Math.max(0, parseInt(t.value, 10) || 0)); calc(); }
+  if (d.num) { const [id, f] = d.num.split(','); S.pieces[id][f] = f === 'hrs' ? half(t.value, 40) : Math.min(+t.max, Math.max(0, parseInt(t.value, 10) || 0)); calc(); }
   else if (d.who) { S.people.find(p => p.id === +d.who).name = t.value; calc(); }
   else if (d.range) { S.setups[S.pick][d.range].val = +t.value; if (!S.setups[S.pick][d.range].on) { S.setups[S.pick][d.range].on = true; document.querySelector(`[data-on="${d.range}"]`).checked = true; } calc(); }
-  else if (t.id === 'hrs') { S.hrs = +t.value; calc(); }
+  else if (d.sh) { const [i, id] = d.sh.split(','), x = sess(i), h = half(t.value, 10); if (h) x.h[id] = h; else delete x.h[id]; calc(); }
+  else if (d.slen) { sess(d.slen).len = Math.max(.5, half(t.value, 10)); calc(); }
+  else if (d.sname) { sess(d.sname).name = t.value.trim() || 'Session'; calc(); }
+  else if (d.tech) { S.tech[d.tech] = Math.min(+t.max, Math.max(0, parseFloat(t.value) || 0)); calc(); }
+  else if (t.id === 'rate') { S.sched.rate = Math.min(200, Math.max(0, parseFloat(t.value) || 0)); calc(); }
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.on) { S.setups[S.pick][t.dataset.on].on = t.checked; calc(); }
   else if (t.dataset.num) { const [id, f] = t.dataset.num.split(','); t.value = S.pieces[id][f]; } // no render here: rebuilding the grid would swallow the click that left the field
+  else if (t.dataset.sh) { const [i, id] = t.dataset.sh.split(','); t.value = sess(i).h[id] || ''; }
+  else if (t.dataset.slen) t.value = sess(t.dataset.slen).len;
+  else if (t.dataset.tech) t.value = S.tech[t.dataset.tech];
+  else if (t.id === 'rate') t.value = S.sched.rate;
+  else if (t.id === 'rooms') { S.sched.rooms = t.checked ? 2 : 1; calc(); }
+  else if (t.id === 'basis') { S.basis = t.value; calc(); }
+  else if (t.id === 'techMode') { S.tech.mode = t.value; render(); }
   else if (t.id === 'change') { S.change = +t.value; calc(); }
   else if (t.id === 'intOn') { if (t.checked) S.order.splice(Math.ceil(S.order.length / 2), 0, 'int'); else S.order = S.order.filter(o => o !== 'int'); render(); }
 });
 $('addPerson').onclick = () => { S.people.push({ id: S.nextId++, name: '', paid: true }); render(); };
 $('addPiece').onsubmit = e => {
   e.preventDefault(); const name = $('newPiece').value.trim(); if (!name) return;
-  const id = 'own' + Date.now(); S.custom.push({ id, name, dur: 5, min: 2, max: 2, reh: 2 }); addTo(S, id); $('newPiece').value = ''; render();
+  const id = 'own' + Date.now(); S.custom.push({ id, name, dur: 5, min: 2, max: 2, hrs: 1 }); addTo(S, id); $('newPiece').value = ''; render();
 };
 let arm;
 $('reset').onclick = () => {
@@ -463,7 +612,16 @@ $('reset').onclick = () => {
   if (!arm) { b.textContent = 'Click again to clear everything'; arm = setTimeout(() => { arm = null; b.textContent = 'Start over'; }, 4000); return; }
   clearTimeout(arm); arm = null; b.textContent = 'Start over'; S = fresh(); render();
 };
-$('copy').onclick = () => { $('sum').value = summary(); $('doCopy').textContent = 'Copy'; $('dlg').showModal(); };
+const show = (title, text) => { $('dlgT').textContent = title; $('sum').value = text; $('doCopy').textContent = 'Copy'; $('dlg').showModal(); };
+$('copy').onclick = () => show('Summary', summary());
+$('copySched').onclick = () => show('Rehearsal schedule', schedText());
+$('addSess').onclick = () => { S.sched.sessions.push({ id: S.sched.nextId, name: 'Session ' + S.sched.nextId++, len: 3, h: {} }); render(); };
+let armS;
+$('suggest').onclick = () => {
+  const b = $('suggest'), off = () => { clearTimeout(armS); armS = null; b.textContent = 'Suggest a schedule'; };
+  if (!armS && S.sched.sessions.some(x => pieceIds(S).some(id => x.h[id]))) { b.textContent = 'Click again to replace the schedule'; armS = setTimeout(off, 4000); return; }
+  off(); suggest(S); render();
+};
 $('doCopy').onclick = async () => {
   $('sum').select();
   try { await navigator.clipboard.writeText($('sum').value); $('doCopy').textContent = 'Copied'; }
