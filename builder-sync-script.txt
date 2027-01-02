@@ -1,0 +1,116 @@
+/**
+ * Shared data for the Alithea lineup builder.
+ * Paste into Extensions > Apps Script in the builder data sheet, run "setup", then deploy as a web app.
+ * It can only open this one sheet.
+ * @OnlyCurrentDoc
+ */
+const PAGE = 'https://dkellam44.github.io/bv-alithea.github.io/repertoire-builder.html';
+const PATH_OK = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+){0,3}$/;
+// What the performer link may see: no pay, no budget, no studio cost
+const VIEW_OK = /^(order|change|rooms|people\/\d+\/(name|num)|custom\/.+|pieces\/.+|sessions\/.+)$/;
+
+function setup() {
+  const book = SpreadsheetApp.getActive();
+  ['Links', 'Data', 'History'].forEach(n => { if (!book.getSheetByName(n)) book.insertSheet(n); });
+  const p = PropertiesService.getScriptProperties();
+  if (!p.getProperty('team')) p.setProperty('team', newKey());
+  if (!p.getProperty('view')) p.setProperty('view', newKey());
+  writeLinks();
+}
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Builder').addItem('Replace the team link', 'replaceTeam').addItem('Replace the performer link', 'replaceView').addToUi();
+}
+function replaceTeam() { PropertiesService.getScriptProperties().setProperty('team', newKey()); writeLinks(); }
+function replaceView() { PropertiesService.getScriptProperties().setProperty('view', newKey()); writeLinks(); }
+function newKey() { return Utilities.getUuid().replace(/-/g, ''); }
+function writeLinks() {
+  const s = SpreadsheetApp.getActive().getSheetByName('Links'), p = PropertiesService.getScriptProperties();
+  const link = k => '=IF($B$3="","Paste the web app address in B3","' + PAGE + '#s="&REGEXEXTRACT($B$3,"/s/([^/]+)/")&"&k=' + p.getProperty(k) + '")';
+  s.getRange('A1').setValue('Lineup builder links');
+  s.getRange('A3').setValue('Web app address');
+  s.getRange('A5').setValue('Team link (can edit everything)'); s.getRange('B5').setFormula(link('team'));
+  s.getRange('A6').setValue('Performer link (view lineup and schedule only)'); s.getRange('B6').setFormula(link('view'));
+  s.getRange('A8').setValue('Anyone with the team link can edit. To replace a link, use the Builder menu. The Data and History tabs are written by the builder, so please do not edit them.');
+  s.setColumnWidth(1, 300); s.setColumnWidth(2, 620);
+}
+
+function doGet() { return ContentService.createTextOutput('The lineup builder data service is running.'); }
+function doPost(e) {
+  let out;
+  try { out = handle(JSON.parse(e.postData.contents)); } catch (err) { out = { error: 'failed', detail: String(err && err.message || err) }; }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+function handle(q) {
+  const p = PropertiesService.getScriptProperties();
+  const role = q.key && q.key === p.getProperty('team') ? 'team' : q.key && q.key === p.getProperty('view') ? 'view' : null;
+  if (!role) return { error: 'link' };
+  if (q.op === 'get') {
+    const now = read();
+    return now.rev === q.rev ? { role, rev: now.rev } : reply(role, now);
+  }
+  if (role !== 'team') return { error: 'viewonly' };
+  if (q.op === 'versions') return { versions: history().map(r => ({ id: String(r[0]), at: r[1], pieces: r[2], why: r[3] })).reverse() };
+  const lock = LockService.getScriptLock(); lock.waitLock(15000);
+  try {
+    const now = read();
+    if (q.op === 'start') return now.rev ? reply(role, now) : write(role, now, clean(q.patch), 'start');
+    if (q.op === 'restore') {
+      const row = history().find(r => String(r[0]) === String(q.id));
+      if (!row) return { error: 'missing' };
+      keep(now, 'Before restoring an earlier version');
+      return write(role, now, JSON.parse(row[4]));
+    }
+    if (q.op === 'save') {
+      if (!now.rev) return reply(role, now);
+      const patch = clean(q.patch), n = Object.keys(patch).length, next = Object.assign({}, now.state), last = history().pop();
+      if (n > 30) keep(now, 'Before a large change'); else if (!last || Date.now() - new Date(last[1]).getTime() > 600000) keep(now, 'Automatic');
+      for (const k in patch) {
+        if (patch[k] === null) delete next[k];
+        else next[k] = k === 'order' ? mergeOrder(q.orderBase || [], patch[k], now.state.order || []) : patch[k];
+      }
+      return write(role, now, next);
+    }
+    return { error: 'unknown' };
+  } finally { lock.releaseLock(); }
+}
+// Keep my order, drop what someone else removed, add what someone else added
+function mergeOrder(base, mine, theirs) {
+  return mine.filter(x => theirs.includes(x) || !base.includes(x)).concat(theirs.filter(x => !mine.includes(x) && !base.includes(x)));
+}
+function clean(patch) {
+  const out = {};
+  for (const k in patch) {
+    const v = patch[k], t = typeof v;
+    if (!PATH_OK.test(k)) throw new Error('Bad field name');
+    if (k === 'order' ? !(Array.isArray(v) && v.length < 80 && v.every(x => typeof x === 'string' && /^[\w-]{1,40}$/.test(x))) : !(v === null || t === 'boolean' || t === 'number' || (t === 'string' && v.length <= 200))) throw new Error('Bad value for ' + k);
+    out[k] = v;
+  }
+  return out;
+}
+function read() {
+  const r = SpreadsheetApp.getActive().getSheetByName('Data').getRange(1, 1, 1, 3).getValues()[0];
+  return { rev: Number(r[0]) || 0, state: r[2] ? JSON.parse(r[2]) : {} };
+}
+function write(role, now, state) {
+  const text = JSON.stringify(state);
+  if (text.length > 45000) throw new Error('Too much data for one cell');
+  const next = { rev: now.rev + 1, state };
+  SpreadsheetApp.getActive().getSheetByName('Data').getRange(1, 1, 1, 3).setValues([[next.rev, new Date().toISOString(), text]]);
+  SpreadsheetApp.flush();
+  return reply(role, next);
+}
+function reply(role, now) {
+  const state = {};
+  for (const k in now.state) if (role === 'team' || VIEW_OK.test(k)) state[k] = now.state[k];
+  return { role, rev: now.rev, state };
+}
+function history() {
+  const s = SpreadsheetApp.getActive().getSheetByName('History'), n = s.getLastRow();
+  return n ? s.getRange(1, 1, n, 5).getValues() : [];
+}
+function keep(now, why) {
+  if (!now.rev) return;
+  const s = SpreadsheetApp.getActive().getSheetByName('History');
+  s.appendRow([now.rev + '-' + Date.now(), new Date().toISOString(), (now.state.order || []).filter(x => x !== 'int').length, why, JSON.stringify(now.state)]);
+  if (s.getLastRow() > 150) s.deleteRows(1, s.getLastRow() - 150);
+}

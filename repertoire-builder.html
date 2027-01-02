@@ -127,6 +127,18 @@ tr.drop.after>*{box-shadow:inset 0 -3px 0 var(--blue)}
 details{margin-top:16px}summary{cursor:pointer;font-weight:700}
 .lev .ctl{margin:8px 0 4px}.lev select,.ctl select{border:1px solid #9AA3BC;border-radius:5px;padding:4px 6px;background:#fff;max-width:100%}
 
+/* shared version */
+#sync{align-self:center;color:var(--soft)}#sync.bad{color:var(--red)}
+body.wait main,body.wait .bar,body.wait .btns{display:none}
+#gate{display:none}body.wait #gate{display:block}
+.view .hint,.view footer,.view .bar,.view #paySec,.view #chips,.view .under,.view #notes,.view .paybtn,.view .ic,.view .delrow,.view .payrow,.view #reset,.view #copy,.view #hist,.view #suggest,.view #addSess,.view .ctl label{display:none}
+.view main input,.view main select,.view main .cell{pointer-events:none}
+.view main input,.view main select{border-color:transparent;background:transparent}
+.view .small.has{background:var(--blue)}
+.vers{list-style:none;padding:0;margin:12px 0;max-height:50vh;overflow:auto}
+.vers li{display:flex;gap:12px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:7px 0}
+.vers small{display:block;color:var(--soft);font-size:14px}
+
 /* pay */
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px}
 .card{background:#fff;border:2px solid var(--line);border-radius:8px;padding:12px 16px;text-align:left}
@@ -160,10 +172,12 @@ footer{color:var(--soft);padding-bottom:30px}
 <body>
 <div class="wrap top">
   <div>
-    <h1>Lineup, casting and pay</h1>
+    <h1 id="h1">Lineup, casting and pay</h1>
     <p>Alithea Mime Theatre at Harvester Arts, Saturday, January 30, 2027, 7:30 PM</p>
   </div>
   <div class="btns">
+    <span id="sync" role="status"></span>
+    <button class="btn" id="hist" type="button" hidden>Earlier versions</button>
     <button class="btn" id="reset" type="button">Start over</button>
     <button class="btn main" id="copy" type="button">Copy summary</button>
   </div>
@@ -181,6 +195,7 @@ footer{color:var(--soft);padding-bottom:30px}
   </div>
 </div>
 
+<div class="wrap" id="gate"><section><h2 id="gateT">Opening the shared version</h2><p class="hint" id="gateP">This can take a few seconds.</p><button class="btn main" id="upload" type="button" hidden>Share this browser's version</button></section></div>
 <main class="wrap">
   <section>
     <h2>Lineup and casting</h2>
@@ -218,7 +233,7 @@ footer{color:var(--soft);padding-bottom:30px}
     <details open><summary>Who is needed when</summary><div class="calls" id="calls"></div></details>
   </section>
 
-  <section>
+  <section id="paySec">
     <h2>Performer pay</h2>
     <p class="hint">Pick a setup to use it in the budget above. The sliders change the setup you picked, and all three update as you cast.</p>
     <div class="cards" id="cards"></div>
@@ -228,9 +243,15 @@ footer{color:var(--soft);padding-bottom:30px}
       <div id="mathNotes"></div>
     </div>
   </section>
-  <footer>Your changes, including names, are saved only in this browser. Budget figures are from the January 1 workbook and do not update on their own.</footer>
+  <footer><span id="where">Your changes, including names, are saved only in this browser.</span> Budget figures are from the January 1 workbook and do not update on their own.</footer>
 </main>
 
+<dialog id="vdlg" aria-labelledby="vT">
+  <h2 id="vT">Earlier versions</h2>
+  <p class="hint">Restoring changes the builder for everyone. The current version is kept in this list too.</p>
+  <ul class="vers" id="vers"></ul>
+  <button class="btn" id="closeV" type="button">Close</button>
+</dialog>
 <dialog id="dlg" aria-labelledby="dlgT">
   <h2 id="dlgT">Summary</h2>
   <textarea id="sum" readonly aria-label="Summary text"></textarea>
@@ -269,7 +290,7 @@ const part = (on, val) => ({ on, val });
 function fresh() {
   const s = {
     v: 1, nextId: 11, tickets: 60, change: 2, basis: 'piece', tech: { mode: 'in', hours: 5, rate: 15, amt: 50 }, sched: freshSched(), pick: 'flat', order: [], pieces: {}, custom: [],
-    people: Array.from({ length: 10 }, (_, i) => ({ id: i + 1, name: '', paid: true })),
+    people: Array.from({ length: 10 }, (_, i) => ({ id: i + 1, num: i + 1, name: '', paid: true })),
     setups: {
       flat: { title: 'Flat fee', flat: part(true, 250), show: part(false, 100), hr: part(false, 15), app: part(false, 30) },
       hourly: { title: 'Hourly plus show fee', flat: part(false, 250), show: part(true, 100), hr: part(true, 15), app: part(false, 30) },
@@ -280,7 +301,7 @@ function fresh() {
   return s;
 }
 const lib = (s, id) => LIBRARY.find(p => p.id === id) || s.custom.find(p => p.id === id);
-const label = (s, p) => p.name.trim() || 'Person ' + p.id;
+const label = (s, p) => p.name.trim() || 'Person ' + (p.num || p.id);
 
 // Fill a piece with the least-used paid performers so the budget moves straight away
 function addTo(s, id) {
@@ -394,6 +415,8 @@ const clock = m => { m = Math.round(START_MIN + m); const h = Math.floor(m / 60)
 const many = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 const list = a => a.length < 3 ? a.join(' and ') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 
+// A link with #s=...&k=... opens the shared version. Without it the builder works in this browser only.
+const LINK = (() => { const q = new URLSearchParams(location.hash.slice(1)), s = q.get('s'), k = q.get('k'); return /^[\w-]+$/.test(s || '') && /^\w+$/.test(k || '') ? { url: `https://script.google.com/macros/s/${s}/exec`, key: k } : null; })();
 let S;
 try { const j = JSON.parse(localStorage.getItem(KEY)); S = j && j.v === 1 ? j : fresh(); } catch (e) { S = fresh(); }
 // Builders saved before the schedule existed: keep names, casting and lineup, and start the hours fresh
@@ -404,10 +427,11 @@ if (!S.sched) {
 }
 // Saved fees from an earlier slider range are pulled back inside the current one
 for (const k in S.setups) PARTS.forEach(p => { const x = S.setups[k][p.k]; x.val = Math.min(p.max, Math.max(p.min, x.val)); });
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private window: keep working without saving */ } }
+function save() { if (LINK) return Sync.changed(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* private window: keep working without saving */ } }
 
 // ---- Structure ----
 function render() {
+  if (LINK && !Sync.ready) return;
   const k = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
   $('chips').innerHTML = [...LIBRARY, ...S.custom].filter(p => !S.order.includes(p.id)).map(p =>
     `<button type="button" class="chip${p.out ? ' off' : ''}" data-k="add-${p.id}" data-add="${p.id}"><b>${esc(p.name)}</b><small>${p.out ? 'Not in this show' : `${p.dur} min, cast of ${p.min === p.max ? p.min : p.min + ' to ' + p.max}`}</small></button>`).join('');
@@ -426,9 +450,9 @@ function render() {
       ${S.people.map(p => `<td><button type="button" class="cell${p.paid ? '' : ' unpaid'}" data-k="c-${id}-${p.id}" data-cell="${id},${p.id}" aria-pressed="${x.cast.includes(p.id)}" aria-label="${esc(label(S, p))} in ${esc(L.name)}">${x.cast.includes(p.id) ? '✓' : ''}</button></td>`).join('')}</tr>`;
   }).join('');
   $('grid').innerHTML = `<table><thead><tr><th class="pc" scope="col">Running order</th><th scope="col">Minutes</th><th scope="col">Rehearsal<br>hours</th><th scope="col">Cast</th>
-    ${S.people.map(p => `<th scope="col"><input class="who" data-k="who-${p.id}" data-who="${p.id}" value="${esc(p.name)}" placeholder="Person ${p.id}" maxlength="24" aria-label="Name of performer ${p.id}"><button type="button" class="paybtn" data-k="pd-${p.id}" data-paid="${p.id}" aria-pressed="${p.paid}" title="Click to switch. Not paid keeps the person in the cast but out of pay and headcount">${p.paid ? '✓ Paid' : 'Not paid'}</button></th>`).join('')}</tr></thead>
+    ${S.people.map(p => `<th scope="col"><input class="who" data-k="who-${p.id}" data-who="${p.id}" value="${esc(p.name)}" placeholder="Person ${p.num || p.id}" maxlength="24" aria-label="Name of performer ${p.id}"><button type="button" class="paybtn" data-k="pd-${p.id}" data-paid="${p.id}" aria-pressed="${p.paid}" title="Click to switch. Not paid keeps the person in the cast but out of pay and headcount">${p.paid ? '✓ Paid' : 'Not paid'}</button></th>`).join('')}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${cols}" class="empty">No pieces yet. Click one above to add it.</td></tr>`}</tbody>
-    <tfoot><tr><th class="pc" scope="row">Pay per person</th><td></td><td></td><td></td>${S.people.map(p => `<td id="pp-${p.id}"></td>`).join('')}</tr>
+    <tfoot><tr class="payrow"><th class="pc" scope="row">Pay per person</th><td></td><td></td><td></td>${S.people.map(p => `<td id="pp-${p.id}"></td>`).join('')}</tr>
     <tr class="delrow"><th class="pc" scope="row">Remove a person</th><td></td><td></td><td></td>${S.people.map(p => `<td><button type="button" class="delbtn" data-del="${p.id}" aria-label="Remove ${esc(label(S, p))} from the list">Remove</button></td>`).join('')}</tr></tfoot></table>`;
   $('tix').innerHTML = Object.keys(BUDGET.income).map(t => `<button type="button" data-k="t-${t}" data-tix="${t}" aria-pressed="${+t === S.tickets}">${t}</button>`).join('');
   const u = S.setups[S.pick];
@@ -436,8 +460,8 @@ function render() {
     <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${u[p.k].val}" data-k="r-${p.k}" data-range="${p.k}" aria-label="${p.label}"><small>${p.note}</small></div>`).join('') +
     `<div class="lev"><label class="on" for="basis">Paid rehearsal time</label><div class="ctl"><select id="basis" data-k="basis"><option value="piece">Only the hours of their own pieces</option><option value="call">The whole session, if called to it</option></select></div><small>Changes the total only when rehearsal pay per hour is on</small></div>
     <div class="lev"><label class="on" for="techMode">Tech day, January 30<output id="o-tech"></output></label><div class="ctl"><select id="techMode" data-k="techMode"><option value="in">Included in the other fees</option><option value="hr">Paid by the hour</option><option value="set">Set amount per performer</option></select>${
-      S.tech.mode === 'hr' ? `<label><input class="small" type="number" min="0" max="12" step="0.5" data-tech="hours" value="${S.tech.hours}"> hours</label><label>at $<input class="small" type="number" min="0" max="100" data-tech="rate" value="${S.tech.rate}"></label>` :
-      S.tech.mode === 'set' ? `<label>$<input class="small" type="number" min="0" max="500" step="5" data-tech="amt" value="${S.tech.amt}"></label>` : ''}</div><small>Applies to every setup. 5 hours covers 2:00 PM to doors at 7:00</small></div>`;
+      S.tech.mode === 'hr' ? `<label><input class="small" type="number" min="0" max="12" step="0.5" data-tech="hours" data-k="tech-hours" value="${S.tech.hours}"> hours</label><label>at $<input class="small" type="number" min="0" max="100" data-tech="rate" data-k="tech-rate" value="${S.tech.rate}"></label>` :
+      S.tech.mode === 'set' ? `<label>$<input class="small" type="number" min="0" max="500" step="5" data-tech="amt" data-k="tech-amt" value="${S.tech.amt}"></label>` : ''}</div><small>Applies to every setup. 5 hours covers 2:00 PM to doors at 7:00</small></div>`;
   $('basis').value = S.basis; $('techMode').value = S.tech.mode;
   renderSched();
   calc();
@@ -601,7 +625,7 @@ document.addEventListener('change', e => {
   else if (t.id === 'change') { S.change = +t.value; calc(); }
   else if (t.id === 'intOn') { if (t.checked) S.order.splice(Math.ceil(S.order.length / 2), 0, 'int'); else S.order = S.order.filter(o => o !== 'int'); render(); }
 });
-$('addPerson').onclick = () => { S.people.push({ id: S.nextId++, name: '', paid: true }); render(); };
+$('addPerson').onclick = () => { S.people.push({ id: newId(), num: Math.max(0, ...S.people.map(p => p.num || p.id)) + 1, name: '', paid: true }); render(); };
 $('addPiece').onsubmit = e => {
   e.preventDefault(); const name = $('newPiece').value.trim(); if (!name) return;
   const id = 'own' + Date.now(); S.custom.push({ id, name, dur: 5, min: 2, max: 2, hrs: 1 }); addTo(S, id); $('newPiece').value = ''; render();
@@ -609,13 +633,13 @@ $('addPiece').onsubmit = e => {
 let arm;
 $('reset').onclick = () => {
   const b = $('reset');
-  if (!arm) { b.textContent = 'Click again to clear everything'; arm = setTimeout(() => { arm = null; b.textContent = 'Start over'; }, 4000); return; }
+  if (!arm) { b.textContent = LINK ? 'Click again to clear it for everyone' : 'Click again to clear everything'; arm = setTimeout(() => { arm = null; b.textContent = 'Start over'; }, 4000); return; }
   clearTimeout(arm); arm = null; b.textContent = 'Start over'; S = fresh(); render();
 };
 const show = (title, text) => { $('dlgT').textContent = title; $('sum').value = text; $('doCopy').textContent = 'Copy'; $('dlg').showModal(); };
 $('copy').onclick = () => show('Summary', summary());
 $('copySched').onclick = () => show('Rehearsal schedule', schedText());
-$('addSess').onclick = () => { S.sched.sessions.push({ id: S.sched.nextId, name: 'Session ' + S.sched.nextId++, len: 3, h: {} }); render(); };
+$('addSess').onclick = () => { S.sched.sessions.push({ id: newId(), name: 'Session ' + (S.sched.sessions.length + 1), len: 3, h: {} }); render(); };
 let armS;
 $('suggest').onclick = () => {
   const b = $('suggest'), off = () => { clearTimeout(armS); armS = null; b.textContent = 'Suggest a schedule'; };
@@ -637,7 +661,129 @@ grid.addEventListener('dragover', e => { if (from === null) return; e.preventDef
 grid.addEventListener('drop', e => { const r = rowOf(e); if (from === null || !r) return; e.preventDefault(); const to = +r.dataset.i, [x] = S.order.splice(from, 1); S.order.splice(to, 0, x); from = null; render(); });
 grid.addEventListener('dragend', () => { from = null; grid.querySelectorAll('.drop').forEach(r => r.classList.remove('drop')); });
 
-render();
+// ---- Shared version: the whole state as small fields, so only the boxes someone changed are sent ----
+function flatten(s) {
+  const f = { tickets: s.tickets, change: s.change, basis: s.basis, pick: s.pick, rooms: s.sched.rooms, rate: s.sched.rate, order: [...s.order] };
+  for (const k in s.tech) f['tech/' + k] = s.tech[k];
+  for (const k in s.setups) PARTS.forEach(p => { f[`setups/${k}/${p.k}/on`] = s.setups[k][p.k].on; f[`setups/${k}/${p.k}/val`] = s.setups[k][p.k].val; });
+  s.people.forEach(p => { f[`people/${p.id}/num`] = p.num || p.id; f[`people/${p.id}/name`] = p.name; f[`people/${p.id}/paid`] = p.paid; });
+  s.custom.forEach(c => f['custom/' + c.id] = c.name);
+  for (const id in s.pieces) { const x = s.pieces[id]; f[`pieces/${id}/dur`] = x.dur; f[`pieces/${id}/hrs`] = x.hrs; x.cast.forEach(c => f[`pieces/${id}/cast/${c}`] = true); }
+  s.sched.sessions.forEach(x => { f[`sessions/${x.id}/name`] = x.name; f[`sessions/${x.id}/len`] = x.len; for (const id in x.h) if (x.h[id]) f[`sessions/${x.id}/h/${id}`] = x.h[id]; });
+  return f;
+}
+function unflatten(f) {
+  const s = fresh(), num = (v, d, max = 1000) => Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : d, t = {};
+  for (const k in f) { const a = k.split('/'); let o = t; a.slice(0, -1).forEach(x => o = typeof o[x] === 'object' && o[x] ? o[x] : (o[x] = {})); o[a[a.length - 1]] = f[k]; }
+  const kids = o => Object.entries(o || {}).filter(([k]) => /^[\w-]+$/.test(k));
+  s.tickets = BUDGET.income[t.tickets] !== undefined ? t.tickets : 60; s.change = num(t.change, 2); s.basis = t.basis === 'call' ? 'call' : 'piece';
+  if (s.setups[t.pick]) s.pick = t.pick;
+  if (t.tech) s.tech = { mode: ['hr', 'set'].includes(t.tech.mode) ? t.tech.mode : 'in', hours: num(t.tech.hours, 5), rate: num(t.tech.rate, 15), amt: num(t.tech.amt, 50) };
+  for (const k in s.setups) PARTS.forEach(p => { const x = ((t.setups || {})[k] || {})[p.k]; if (x) s.setups[k][p.k] = part(x.on === true, num(x.val, s.setups[k][p.k].val, p.max)); });
+  s.people = kids(t.people).filter(([id, p]) => /^\d+$/.test(id) && p.num).map(([id, p]) => ({ id: +id, num: num(p.num, +id, 1e4), name: String(p.name || '').slice(0, 24), paid: p.paid !== false })).sort((a, b) => a.num - b.num || a.id - b.id);
+  s.people.forEach((p, i, a) => { if (i && p.num <= a[i - 1].num) p.num = a[i - 1].num + 1; }); // two added at once
+  s.custom = kids(t.custom).map(([id, name]) => ({ id, name: String(name), dur: 5, min: 2, max: 2, hrs: 1 }));
+  const who = new Set(s.people.map(p => p.id)); s.pieces = {};
+  s.order = (Array.isArray(t.order) ? t.order : []).filter((id, i, a) => a.indexOf(id) === i && (id === 'int' || lib(s, id)));
+  new Set([...pieceIds(s), ...Object.keys(t.pieces || {})]).forEach(id => { const L = lib(s, id), x = (t.pieces || {})[id] || {}; if (L) s.pieces[id] = { dur: num(x.dur, L.dur), hrs: num(x.hrs, L.hrs), cast: Object.keys(x.cast || {}).map(Number).filter(c => who.has(c)) }; });
+  s.sched = { rooms: t.rooms === 1 ? 1 : 2, rate: num(t.rate, 35), sessions: kids(t.sessions).filter(([id, x]) => /^\d+$/.test(id) && x.len > 0).map(([id, x]) => ({ id: +id, name: String(x.name || 'Session'), len: num(x.len, 3), h: Object.fromEntries(kids(x.h).filter(([p, h]) => lib(s, p) && h > 0).map(([p, h]) => [p, num(h, 0)])) })).sort((a, b) => a.id - b.id) };
+  return s;
+}
+const newId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000); // two people can add at the same moment
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const diff = (a, b) => { const p = {}; for (const k in b) if (!same(a[k], b[k])) p[k] = b[k]; for (const k in a) if (!(k in b)) p[k] = null; return p; };
+const mergeOrder = (base, mine, theirs) => mine.filter(x => theirs.includes(x) || !base.includes(x)).concat(theirs.filter(x => !mine.includes(x) && !base.includes(x)));
+
+const Sync = {
+  ready: false, rev: -1, base: {}, busy: false, held: null, down: false, timer: null, role: 'team', fails: 0, quiet: 0,
+  async call(body) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), 30000);
+    try { return await (await fetch(LINK.url, { method: 'POST', body: JSON.stringify({ key: LINK.key, ...body }), signal: stop.signal })).json(); } finally { clearTimeout(t); }
+  },
+  say(t, bad) { $('sync').textContent = t; $('sync').classList.toggle('bad', !!bad); },
+  pending() { return this.ready && this.role === 'team' ? diff(this.base, flatten(S)) : {}; },
+  changed() { if (this.role === 'team' && Object.keys(this.pending()).length) { this.say('Saving…'); this.quiet = 0; this.next(700); } },
+  next(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.turn(), ms); },
+  gate(t, p, up) { document.body.classList.add('wait'); this.ready = false; $('gateT').textContent = t; $('gateP').textContent = p; $('upload').hidden = !up; },
+  async turn() {
+    if (this.busy) return;
+    if (document.hidden && this.ready && !Object.keys(this.pending()).length) return; // picks up again when the tab is shown
+    this.busy = true;
+    const sent = this.ready ? flatten(S) : null, patch = this.pending();
+    const body = Object.keys(patch).length ? { op: 'save', patch, orderBase: this.base.order } : { op: 'get', rev: this.rev };
+    let a;
+    try { a = await this.call(body); if (a.error === 'failed') throw new Error(a.detail); }
+    catch (e) { this.busy = false; this.fails++; if (this.ready) this.say(Object.keys(this.pending()).length ? "Can't save yet. Retrying, so keep this page open" : "Can't reach the shared version. Retrying", true); else this.gate("Can't reach the shared version", 'Trying again. Check your internet connection if this stays.'); return this.next(Math.min(60000, 3000 * 2 ** this.fails)); }
+    this.fails = 0;
+    if (a.error) { this.busy = false; return this.gate('This link no longer works', 'Ask whoever shared it for the current link.'); }
+    if (this.down || from !== null) { this.held = () => this.take(a, sent); return; } // never redraw under someone's pointer
+    this.take(a, sent);
+  },
+  take(a, sent) {
+    this.busy = false; this.role = a.role;
+    if (!a.rev) { const mine = a.role === 'team'; this.rev = -1; this.gate('Nothing has been shared yet', mine ? `The version saved in this browser has ${many(pieceIds(S).length, 'piece')} and ${many(S.people.length, 'performer')}${S.people.some(p => p.name.trim()) ? ', including ' + list(S.people.filter(p => p.name.trim()).slice(0, 3).map(p => p.name.trim())) : ' with no names typed in'}. Share it only if this is the one you want everyone to start from.` : 'Check back once the team has shared the lineup.', mine); return mine ? undefined : this.next(20000); }
+    if (a.state) {
+      const mine = this.ready && sent ? diff(sent, flatten(S)) : {}, next = { ...a.state };
+      for (const k in mine) if (mine[k] === null) delete next[k]; else next[k] = k === 'order' ? mergeOrder(sent.order, mine[k], a.state.order || []) : mine[k];
+      const first = !this.ready, was = first ? null : flatten(S);
+      this.rev = a.rev; S = unflatten(next); this.base = a.state; this.ready = true;
+      // Fields this page fills in for itself (a viewer never receives pay) must not count as edits
+      if (!Object.keys(mine).length) this.base = flatten(S);
+      document.body.classList.toggle('view', a.role === 'view'); document.body.classList.remove('wait');
+      if (first || !same(was, flatten(S))) { this.quiet = 0; this.redraw(Object.keys(mine).length > 0); }
+    }
+    if (a.role === 'view') { $('h1').textContent = document.title = 'Lineup and rehearsal schedule'; document.querySelectorAll('main input,main select,main .cell').forEach(x => x.tabIndex = -1); this.say('View only'); return this.next(20000); }
+    if (Object.keys(this.pending()).length) { this.say('Saving…'); return this.next(300); }
+    this.say('Saved for everyone'); this.quiet++;
+    this.next(this.quiet > 50 ? 20000 : 5000);
+  },
+  // Redraw without losing what someone is halfway through typing
+  redraw(typing) {
+    const el = document.activeElement, k = el && el.dataset && el.dataset.k, text = el && el.tagName === 'INPUT' && !['range', 'checkbox'].includes(el.type) ? el.value : null;
+    let at = null; try { at = el.selectionStart; } catch (e) { /* number boxes have no caret position */ }
+    render();
+    if (!k || text === null) return;
+    const now = document.querySelector(`[data-k="${k}"]`); if (!now) return;
+    if (typing) now.value = text;
+    try { if (at !== null) now.setSelectionRange(at, at); } catch (e) { /* as above */ }
+  }
+};
+if (LINK) {
+  document.body.classList.add('wait'); $('hist').hidden = false;
+  $('where').textContent = 'Changes are saved to the shared version, and everyone with the link sees them.';
+  const release = () => setTimeout(() => { Sync.down = false; if (Sync.held && from === null) { const h = Sync.held; Sync.held = null; h(); } });
+  addEventListener('pointerdown', () => Sync.down = true, true);
+  ['pointerup', 'pointercancel', 'dragend', 'drop'].forEach(t => addEventListener(t, release, true));
+  addEventListener('blur', e => { if (e.target === window) release(); });
+  document.addEventListener('visibilitychange', () => Sync.next(0));
+  addEventListener('online', () => Sync.next(0));
+  addEventListener('hashchange', () => location.reload());
+  addEventListener('beforeunload', e => { if (Object.keys(Sync.pending()).length) e.preventDefault(); });
+  $('upload').onclick = async () => {
+    $('upload').disabled = true;
+    try { const a = await Sync.call({ op: 'start', patch: flatten(S) }); if (a.error) throw 0; Sync.take(a, null); } catch (e) { $('gateP').textContent = "That didn't go through. Try again."; }
+    $('upload').disabled = false;
+  };
+  $('hist').onclick = async () => {
+    $('vers').innerHTML = '<li>Loading…</li>'; $('vdlg').showModal();
+    try {
+      const a = await Sync.call({ op: 'versions' });
+      $('vers').innerHTML = a.versions.map(v => `<li><span>${esc(new Date(v.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}<small>${esc(many(+v.pieces, 'piece'))}. ${esc(v.why)}</small></span><button class="btn" type="button" data-restore="${esc(v.id)}">Restore</button></li>`).join('') || '<li>No earlier versions yet. One is kept about every 10 minutes while people are editing.</li>';
+    } catch (e) { $('vers').innerHTML = "<li>Couldn't load the list. Close this and try again.</li>"; }
+  };
+  $('closeV').onclick = () => $('vdlg').close();
+  $('vers').onclick = async e => {
+    const b = e.target.closest('[data-restore]'); if (!b || b.disabled) return;
+    if (!b.classList.contains('main')) { b.classList.add('main'); b.textContent = 'Restore for everyone?'; return; }
+    b.disabled = true; b.textContent = 'Restoring…';
+    clearTimeout(Sync.timer);
+    while (Sync.busy) await new Promise(r => setTimeout(r, 100));
+    Sync.busy = true;
+    try { const a = await Sync.call({ op: 'restore', id: b.dataset.restore }); if (a.error) throw 0; Sync.take(a, null); $('vdlg').close(); }
+    catch (err) { Sync.busy = false; b.disabled = false; b.textContent = "Didn't work. Try again"; Sync.next(3000); }
+  };
+  Sync.turn();
+} else render();
 </script>
 </body>
 </html>
